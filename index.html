@@ -86,6 +86,12 @@ input[type=range]{accent-color:var(--or);width:100%;border:0;padding:0;backgroun
 .stats span{display:block;font-size:12px;color:var(--mute)}
 .stats b{font-size:20px;font-variant-numeric:tabular-nums}
 .foot{display:flex;gap:8px;padding:12px 16px}
+.pfcv{display:block;width:100%;height:auto;margin-top:10px;background:#000}
+.pfbar{display:flex;align-items:center;gap:12px;margin-top:12px}
+.pfbar .btn{width:56px;font-size:24px;padding:0}
+.pft{flex:1;text-align:center;font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}
+.pfacts{display:grid;gap:8px;margin-top:8px}
+#pfR{margin-top:8px}
 @media(prefers-reduced-motion:reduce){.sw::after{transition:none}}
 </style>
 </head>
@@ -126,6 +132,22 @@ input[type=range]{accent-color:var(--or);width:100%;border:0;padding:0;backgroun
   </div>
   <div class="meter" title="Part de la ligne couverte"><div id="mFill"></div><div id="mThr"></div></div>
   <div class="card big"><span class="lbl">Temps</span><div id="bigF" class="bigNum word">En attente</div><div id="subF" class="sub">Active la caméra et cale la bande sur la ligne.</div></div>
+  <div id="pfBox" class="card" hidden>
+    <h2>Photo finish</h2>
+    <div id="pfN" class="lbl"></div>
+    <canvas id="pfCv" class="pfcv"></canvas>
+    <div class="pfbar">
+      <button id="pfPrev" class="btn out auto" type="button" aria-label="Image précédente">‹</button>
+      <div id="pfT" class="pft"></div>
+      <button id="pfNext" class="btn out auto" type="button" aria-label="Image suivante">›</button>
+    </div>
+    <input type="range" id="pfR" min="0" max="0" value="0" aria-label="Choisir l’image">
+    <div class="pfacts">
+      <button id="pfUse" class="btn pri" type="button">Retenir ce temps</button>
+      <button id="pfSave" class="btn ghost" type="button">Enregistrer l’image</button>
+    </div>
+    <p class="hint">Avance image par image jusqu’à ce que ton buste touche la ligne, puis retiens ce temps. Les images restent sur ce téléphone.</p>
+  </div>
   <div class="card">
     <h2>Réglages</h2>
     <div class="field col"><label for="pos">Position de la ligne</label><input type="range" id="pos" min="5" max="95" value="50"></div>
@@ -357,6 +379,7 @@ function depMsg(m) {
     say(fmt(r.time) + ' secondes', 'voiceS');
     addHist(r);
   }
+  if (m.type === 'fix') fixResult(String(m.run || ''), Number(m.time) || 0, setS);
   if (m.type === 'timeout') { seq++; curRun = null; running(false); setS('Aucun passage', 'Rien n’a été détecté à l’arrivée.', 'bad'); }
 }
 
@@ -374,6 +397,7 @@ function finMsg(m) {
     const tS = Number(m.t);
     run = { id: m.run, tS, dist: Number(m.dist) || 0, minT: offset == null ? clock() + 300 : tS - offset + 800 };
     if (DEMO) demoCross = tS - (offset || 0) + 3000;
+    pfClear();
     send({ type: 'ack', run: m.run, cam: true });
     setF('En course', 'En attente du passage.');
     armTimeout(45000);
@@ -391,6 +415,7 @@ function armTimeout(ms) {
 $('testBtn').onclick = () => {
   audio(); primeSpeech();
   if (!stream) { setF('Caméra', 'Active d’abord la caméra.', 'bad'); return; }
+  pfClear();
   run = { test: true, minT: clock() + 300 }; resetBg = true;
   if (DEMO) demoCross = clock() + 1000;
   setF('Test', 'Passe devant la caméra.');
@@ -398,8 +423,9 @@ $('testBtn').onclick = () => {
 };
 function crossed(tc) {
   const r = run; run = null; clearTimeout(runTimer);
-  if (r.test) { beep(1300, 0.2); setF('Détecté', 'La détection fonctionne.', 'ok'); return; }
+  if (r.test) { pfStart(tc, null, null, true); beep(1300, 0.2); setF('Détecté', 'La détection fonctionne.', 'ok'); return; }
   if (offset == null) { setF('Erreur', 'Synchronisation en cours. Relance un départ.', 'bad'); send({ type: 'timeout', run: r.id }); return; }
+  pfStart(tc, r.tS - offset, r.id, false);
   const time = (tc - (r.tS - offset)) / 1000;
   const res = { type: 'result', run: r.id, time, dist: r.dist, err: syncErr, approx: !capOK };
   send(res);
@@ -444,6 +470,7 @@ const g = new Float32Array(N);
 function frame(t) {
   const v = $('vid');
   if (!stream || !v.videoWidth) return;
+  grab(v, t);
   const pos = Number($('pos').value) / 100, thr = Number($('thr').value) / 100;
   const vw = v.videoWidth, vh = v.videoHeight, bw = Math.max(4, vw * 0.05);
   cx.drawImage(v, Math.min(vw - bw, Math.max(0, vw * pos - bw / 2)), 0, bw, vh, 0, 0, CW, CH);
@@ -487,6 +514,82 @@ function paintBand() {
 }
 for (const id of ['pos', 'thr']) $(id).addEventListener('input', () => { LS.set(id, Number($(id).value)); paintBand(); resetBg = id === 'pos'; });
 
+/* Photo finish : on garde les dernières images en mémoire, puis on fige celles autour du passage */
+const PF_W = 320, RING = 45;
+let ring = [], ringIdx = 0, post = null, pf = null;
+function grab(v, t) {
+  if (!run && !post) return;
+  const w = PF_W, h = Math.round(PF_W * v.videoHeight / v.videoWidth);
+  let s = ring[ringIdx];
+  if (!s) { s = { c: document.createElement('canvas') }; ring[ringIdx] = s; }
+  if (s.c.width !== w || s.c.height !== h) { s.c.width = w; s.c.height = h; }
+  s.c.getContext('2d').drawImage(v, 0, 0, w, h);
+  s.t = t;
+  ringIdx = (ringIdx + 1) % RING;
+  if (post && --post.left <= 0) pfFreeze();
+}
+function pfClear() { pf = null; post = null; $('pfBox').hidden = true; }
+function pfStart(tc, tS, id, test) { post = { left: 12, tc, tS, id, test }; }
+function pfFreeze() {
+  const p = post; post = null;
+  const frames = [];
+  ring.forEach((s, k) => { if (s && s.t >= p.tc - 500 && s.t <= p.tc + 400) { frames.push({ c: s.c, t: s.t }); ring[k] = null; } });
+  frames.sort((a, b) => a.t - b.t);
+  if (!frames.length) return;
+  let i = frames.findIndex(f => f.t >= p.tc);
+  if (i < 0) i = frames.length - 1;
+  pf = { frames, i, tc: p.tc, tS: p.tS, id: p.id, test: p.test };
+  $('pfR').max = frames.length - 1;
+  $('pfUse').hidden = p.test;
+  $('pfBox').hidden = false;
+  pfShow(i);
+}
+function pfTime(f) { return pf.test ? (f.t - pf.tc) / 1000 : (f.t - pf.tS) / 1000; }
+function pfLabel(f) { const s = pfTime(f); return pf.test ? (s >= 0 ? '+' : '−') + fmt(Math.abs(s)) + ' s' : fmt(s) + ' s'; }
+function pfShow(i) {
+  if (!pf) return;
+  pf.i = Math.max(0, Math.min(pf.frames.length - 1, i));
+  const f = pf.frames[pf.i], cvs = $('pfCv'), x = cvs.getContext('2d');
+  cvs.width = f.c.width; cvs.height = f.c.height;
+  x.drawImage(f.c, 0, 0);
+  const lx = Math.round(cvs.width * Number($('pos').value) / 100);
+  x.fillStyle = '#fc5200'; x.fillRect(lx - 1, 0, 2, cvs.height);
+  const label = pfLabel(f);
+  x.font = '700 20px -apple-system,Segoe UI,Roboto,Arial,sans-serif';
+  const tw = x.measureText(label).width;
+  x.fillStyle = 'rgba(0,0,0,.65)'; x.fillRect(8, 8, tw + 16, 30);
+  x.fillStyle = '#fff'; x.fillText(label, 16, 30);
+  $('pfT').textContent = label;
+  $('pfN').textContent = 'Image ' + (pf.i + 1) + ' sur ' + pf.frames.length;
+  $('pfR').value = pf.i;
+}
+$('pfPrev').onclick = () => pfShow(pf.i - 1);
+$('pfNext').onclick = () => pfShow(pf.i + 1);
+$('pfR').addEventListener('input', () => pfShow(Number($('pfR').value)));
+$('pfUse').onclick = () => {
+  if (!pf || pf.test) return;
+  const time = pfTime(pf.frames[pf.i]);
+  send({ type: 'fix', run: pf.id, time });
+  fixResult(pf.id, time, setF);
+};
+$('pfSave').onclick = () => {
+  $('pfCv').toBlob(b => {
+    if (!b) return;
+    const file = new File([b], 'photo-finish.png', { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file] }).catch(() => {}); return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b); a.download = 'photo-finish.png';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }, 'image/png');
+};
+function fixResult(id, time, set) {
+  const h = LS.get('hist', []), r = h.find(x => x.run === id);
+  if (r) { r.time = time; r.fixed = true; LS.set('hist', h); paintHist(); }
+  const shown = r || { time, dist: 0, err: null };
+  set(fmt(time), resultLine(shown) + (shown.dist || shown.err != null ? ' · ' : '') + 'photo finish', 'ok');
+}
+
 /* Mode démo (?demo) : fausse caméra avec un coureur qui passe la ligne 3,00 s après le départ */
 function demoStream() {
   const c = document.createElement('canvas'); c.width = 640; c.height = 360;
@@ -506,7 +609,7 @@ function demoStream() {
 
 /* ---------- Historique ---------- */
 function cleanResult(m) {
-  return { time: Number(m.time) || 0, dist: Number(m.dist) || 0, err: m.err == null ? null : Number(m.err), approx: !!m.approx, at: Date.now() };
+  return { run: String(m.run || ''), time: Number(m.time) || 0, dist: Number(m.dist) || 0, err: m.err == null ? null : Number(m.err), approx: !!m.approx, at: Date.now() };
 }
 function resultLine(r) {
   const parts = [];
@@ -522,7 +625,7 @@ function paintHist() {
   $('hist').innerHTML = h.length ? h.map(r => {
     const d = new Date(Number(r.at)), dist = Number(r.dist), t = Number(r.time);
     const when = d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-    return '<li><div class="when"><span>' + when + '</span>' + (dist && bestBy[dist] === t ? '<span class="pr">Record</span>' : '') + '</div>' +
+    return '<li><div class="when"><span>' + when + '</span>' + (dist && bestBy[dist] === t ? '<span class="pr">Record</span>' : '') + (r.fixed ? '<span>Photo finish</span>' : '') + '</div>' +
       '<div class="stats"><div><span>Temps</span><b>' + fmt(t) + ' s</b></div><div><span>Distance</span><b>' + (dist ? dist + ' m' : '-') + '</b></div>' +
       '<div><span>Vitesse</span><b>' + (dist ? kmh(dist, t) + ' km/h' : '-') + '</b></div></div></li>';
   }).join('') : '<li class="lbl">Aucune course enregistrée.</li>';
