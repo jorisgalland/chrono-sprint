@@ -348,12 +348,21 @@ $('launch').onclick = async () => {
     const a = audio();
     let tStart = clock();
     if (a && a.state === 'running') {
-      const at = a.currentTime + 0.06;
+      const lead = 0.06, now0 = clock(), at = a.currentTime + lead;
       tone(at, 0.35, 1000, 1);
-      const ts = a.getOutputTimestamp ? a.getOutputTimestamp() : null;
-      if (ts && ts.performanceTime > 0) tStart = performance.timeOrigin + ts.performanceTime + (at - ts.contextTime) * 1000;
-      else tStart = clock() + 60 + (a.outputLatency || a.baseLatency || 0) * 1000;
+      // Estimation simple : maintenant + délai programmé + latence de sortie (si elle est plausible)
+      const lat = [a.outputLatency, a.baseLatency].find(x => x > 0 && x < 0.3) || 0;
+      tStart = now0 + (lead + lat) * 1000;
+      // Horodatage précis du navigateur, seulement s'il est cohérent (faux sur iPhone)
+      try {
+        const ts = a.getOutputTimestamp ? a.getOutputTimestamp() : null;
+        if (ts && ts.performanceTime > 0) {
+          const fine = performance.timeOrigin + ts.performanceTime + (at - ts.contextTime) * 1000;
+          if (Math.abs(fine - tStart) < 150) tStart = fine;
+        }
+      } catch {}
     }
+    if (!(Math.abs(tStart - clock()) < 500)) tStart = clock();
     curRun = { id: Date.now().toString(36), tStart, dist };
     send({ type: 'go', run: curRun.id, t: tStart, dist });
     setS('0,00', 'En course');
@@ -370,6 +379,7 @@ $('cancel').onclick = () => { seq++; curRun = null; send({ type: 'cancel' }); ru
 function depMsg(m) {
   if (m.type === 'ack') {
     if (m.cam === false) { seq++; curRun = null; running(false); setS('Caméra', 'La caméra de l’arrivée est désactivée.', 'bad'); }
+    else if (m.clock === false) { seq++; curRun = null; running(false); setS('Erreur', 'Heure de départ incohérente. Relance un départ.', 'bad'); }
     else $('subS').textContent = 'En course. Arrivée prête.';
   }
   if (m.type === 'result') {
@@ -394,7 +404,12 @@ function finMsg(m) {
   if (m.type === 'set') { setF('Prêts', 'Départ imminent.'); resetBg = true; }
   if (m.type === 'go') {
     if (!stream) { send({ type: 'ack', run: m.run, cam: false }); setF('Caméra', 'Active la caméra avant le départ.', 'bad'); return; }
-    const tS = Number(m.t);
+    const tS = Number(m.t), startF = offset == null ? null : tS - offset;
+    if (startF != null && !(startF < clock() + 1000 && startF > clock() - 10000)) {
+      send({ type: 'ack', run: m.run, cam: true, clock: false });
+      setF('Erreur', 'Heure de départ incohérente. Relance un départ.', 'bad');
+      return;
+    }
     run = { id: m.run, tS, dist: Number(m.dist) || 0, minT: offset == null ? clock() + 300 : tS - offset + 800 };
     if (DEMO) demoCross = tS - (offset || 0) + 3000;
     pfClear();
@@ -651,7 +666,7 @@ $('dist').value = LS.get('dist', 60); $('delay').value = String(LS.get('delay', 
 for (const id of ['voiceS', 'voiceF']) { $(id).checked = LS.get(id, true); $(id).onchange = () => LS.set(id, $(id).checked); }
 paintBand();
 show(null);
-if (DEMO) window.__chrono = { get offset() { return offset; }, get syncErr() { return syncErr; }, get capOK() { return capOK; } };
+if (DEMO) window.__chrono = { get offset() { return offset; }, get syncErr() { return syncErr; }, get capOK() { return capOK; }, get curRun() { return curRun; } };
 }
 </script>
 </body>
