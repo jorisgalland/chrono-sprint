@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<title>Chrono sprint</title>
+<style>
+:root{color-scheme:light dark;--or:#fc5200;--or2:#e04900;
+--bg:light-dark(#f0f0f5,#000);--card:light-dark(#fff,#1c1c1e);--ink:light-dark(#242428,#f2f2f4);
+--mute:light-dark(#6d6d78,#9b9ba5);--line:light-dark(#dfdfe8,#2e2e33);--ok:light-dark(#1f8a4c,#3ccf7a);--bad:light-dark(#d4281c,#ff5a4f)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:clip}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--or);outline-offset:2px}
+
+.bar{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line)}
+.bar .in{max-width:640px;margin:0 auto;display:flex;align-items:center;gap:8px;height:56px;padding:0 16px}
+.bar h1{font-size:18px;font-weight:700;margin:0;flex:1}
+.back{background:none;border:0;font-size:30px;line-height:1;width:44px;height:44px;margin-left:-12px;color:var(--ink)}
+.net{font-size:13px;color:var(--mute);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.net::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--mute)}
+.net.ok::before{background:var(--ok)}.net.bad::before{background:var(--bad)}
+
+main{max-width:640px;margin:0 auto;padding-bottom:40px}
+.card{background:var(--card);margin-top:8px;padding:16px}
+.card h2{font-size:17px;font-weight:700;margin:0 0 4px}
+.lbl{font-size:13px;color:var(--mute)}
+.list{list-style:none;margin:0;padding:0}
+
+.rowbtn{display:flex;align-items:center;gap:12px;width:100%;background:var(--card);border:0;border-bottom:1px solid var(--line);padding:16px;text-align:left;min-height:72px}
+.rowbtn b{display:block;font-size:17px}
+.rowbtn span{color:var(--mute);font-size:14px}
+.rowbtn::after{content:"›";margin-left:auto;font-size:26px;color:var(--mute)}
+.rowbtn:active{background:var(--bg)}
+.steps{margin:8px 0 0;padding-left:20px;color:var(--mute);font-size:15px}
+.steps li{margin:6px 0}
+
+.btn{border:0;border-radius:6px;min-height:48px;padding:12px 18px;font-weight:700;width:100%}
+.btn.pri{background:var(--or);color:#fff}.btn.pri:active{background:var(--or2)}
+.btn.out{background:transparent;color:var(--or);border:1.5px solid var(--or)}
+.btn.ghost{background:transparent;color:var(--mute)}
+.btn.auto{width:auto}
+
+.code{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.code b{display:block;font-size:34px;font-weight:800;letter-spacing:3px;font-variant-numeric:tabular-nums}
+.stage{position:relative;background:#000;aspect-ratio:4/3;display:grid;place-items:center;margin-top:8px}
+.stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
+.stage .btn{position:relative;z-index:2}
+.band{position:absolute;top:0;bottom:0;width:5%;border-left:2px solid var(--or);border-right:2px solid var(--or);background:rgba(252,82,0,.12);pointer-events:none}
+.band.hit{background:rgba(252,82,0,.55)}
+.meter{position:relative;height:6px;background:var(--line)}
+#mFill{height:100%;width:0;background:var(--or)}
+#mThr{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}
+
+.big{text-align:center;padding:24px 16px}
+.big .lbl{display:block;margin-bottom:2px}
+.bigNum{font-size:clamp(64px,24vw,112px);font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums;letter-spacing:-1px}
+.bigNum.word{font-size:clamp(32px,10vw,48px);letter-spacing:0;padding:12px 0}
+.sub{color:var(--mute);margin-top:6px;font-size:15px;min-height:1.4em}
+.sub.ok{color:var(--ink)}.sub.bad{color:var(--bad)}
+.go{display:grid;place-items:center;padding-top:20px}
+.round{width:104px;height:104px;border-radius:50%;border:0;background:var(--or);color:#fff;font-weight:700;font-size:17px}
+.round:active{background:var(--or2)}
+.round.stop{background:var(--ink);color:var(--card)}
+
+.field{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);min-height:56px}
+.field.col{display:grid;gap:4px;justify-content:stretch}
+.field:last-of-type{border-bottom:0}
+select,input{background:var(--card);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:8px 10px}
+input[type=range]{accent-color:var(--or);width:100%;border:0;padding:0;background:none}
+#dist{width:96px;text-align:right}
+.sw{appearance:none;-webkit-appearance:none;width:46px;height:28px;border-radius:14px;background:var(--line);position:relative;border:0;min-height:0;padding:0;flex:none;cursor:pointer}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:left .15s}
+.sw:checked{background:var(--or)}.sw:checked::after{left:21px}
+.hint{font-size:14px;color:var(--mute);margin:8px 0 12px}
+#joinForm{display:grid;gap:10px}
+#codeIn{font-size:28px;font-weight:800;letter-spacing:6px;text-align:center;width:100%}
+
+.acts li{background:var(--card);padding:14px 16px;border-bottom:1px solid var(--line)}
+.when{font-size:13px;color:var(--mute);display:flex;gap:8px}
+.pr{color:var(--or);font-weight:700}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:6px}
+.stats span{display:block;font-size:12px;color:var(--mute)}
+.stats b{font-size:20px;font-variant-numeric:tabular-nums}
+.foot{display:flex;gap:8px;padding:12px 16px}
+@media(prefers-reduced-motion:reduce){.sw::after{transition:none}}
+</style>
+</head>
+<body>
+<header class="bar"><div class="in">
+  <button id="backHome" class="back" type="button" aria-label="Retour" hidden>‹</button>
+  <h1 id="roleLbl">Chrono sprint</h1>
+  <span id="pNet" class="net" hidden></span>
+</div></header>
+
+<main>
+
+<section id="home">
+  <div class="list">
+    <button id="goF" class="rowbtn" type="button"><div><b>Arrivée</b><span>Ce téléphone filme la ligne d’arrivée</span></div></button>
+    <button id="goS" class="rowbtn" type="button"><div><b>Départ</b><span>Ce téléphone donne le signal de départ</span></div></button>
+  </div>
+  <div class="card">
+    <h2>Installation</h2>
+    <ol class="steps">
+      <li>Ouvre Arrivée sur le premier téléphone et note le code.</li>
+      <li>Ouvre Départ sur le second et saisis ce code.</li>
+      <li>Pose le téléphone d’arrivée au bord de la piste, à 2 à 4 m du couloir, à hauteur de hanche. Cale la bande orange sur la ligne.</li>
+      <li>Au départ, appuie sur Départ et mets-toi en place.</li>
+    </ol>
+  </div>
+</section>
+
+<section id="fin" hidden>
+  <div class="card code">
+    <div><div class="lbl">Code de connexion</div><b id="codeF">-----</b></div>
+    <button id="newCode" class="btn ghost auto" type="button">Changer</button>
+  </div>
+  <div id="stage" class="stage">
+    <video id="vid" muted playsinline autoplay></video>
+    <div id="band" class="band" hidden></div>
+    <button id="camBtn" class="btn pri auto" type="button">Activer la caméra</button>
+  </div>
+  <div class="meter" title="Part de la ligne couverte"><div id="mFill"></div><div id="mThr"></div></div>
+  <div class="card big"><span class="lbl">Temps</span><div id="bigF" class="bigNum word">En attente</div><div id="subF" class="sub">Active la caméra et cale la bande sur la ligne.</div></div>
+  <div class="card">
+    <h2>Réglages</h2>
+    <div class="field col"><label for="pos">Position de la ligne</label><input type="range" id="pos" min="5" max="95" value="50"></div>
+    <div class="field col"><label for="thr">Seuil de détection : <span id="thrV">25</span> %</label><input type="range" id="thr" min="8" max="60" value="25"></div>
+    <div class="field"><label for="voiceF">Annoncer le temps</label><input type="checkbox" class="sw" id="voiceF" checked></div>
+    <button id="testBtn" class="btn out" type="button">Tester la détection</button>
+  </div>
+</section>
+
+<section id="dep" hidden>
+  <form id="joinForm" class="card">
+    <label for="codeIn" class="lbl">Code affiché sur le téléphone d’arrivée</label>
+    <input id="codeIn" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="00000">
+    <button class="btn pri">Connecter</button>
+  </form>
+  <div class="card big">
+    <span class="lbl">Temps</span>
+    <div id="bigS" class="bigNum word">Prêt</div>
+    <div id="subS" class="sub"></div>
+    <div class="go"><button id="launch" class="round" type="button">Départ</button><button id="cancel" class="round stop" type="button" hidden>Stop</button></div>
+  </div>
+  <div class="card">
+    <h2>Réglages</h2>
+    <div class="field"><label for="delay">Mise en place</label>
+      <select id="delay"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="15">15 s</option><option value="20">20 s</option><option value="30">30 s</option></select></div>
+    <div class="field"><label for="dist">Distance (m)</label><input id="dist" type="number" inputmode="numeric" min="0" max="1000" value="60"></div>
+    <div class="field"><label for="voiceS">Annonce vocale</label><input type="checkbox" class="sw" id="voiceS" checked></div>
+    <p class="hint">Volume au maximum, sans écouteurs Bluetooth. Le temps inclut la réaction au bip.</p>
+  </div>
+</section>
+
+<section id="histBox" hidden>
+  <div class="card"><h2>Historique</h2><div id="best" class="lbl"></div></div>
+  <ul id="hist" class="list acts"></ul>
+  <div class="foot"><button id="copyH" class="btn out" type="button">Copier</button><button id="clearH" class="btn ghost" type="button">Effacer</button></div>
+</section>
+
+</main>
+
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const clock = () => performance.timeOrigin + performance.now();
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem('chrono-' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('chrono-' + k, JSON.stringify(v)); } catch {} }
+};
+const DEMO = /[?&]demo\b/.test(location.search);
+const fmt = s => Number(s).toFixed(2).replace('.', ',');
+const kmh = (d, t) => (d / t * 3.6).toFixed(1).replace('.', ',');
+const sleepTok = (ms, tok) => new Promise((res, rej) => setTimeout(() => tok === seq ? res() : rej(0), ms));
+
+let role = null, code = null;
+
+/* ---------- Réseau : deux relais MQTT publics en parallèle ---------- */
+const BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
+let clients = [], seen = new Set(), lastPeer = 0, inTopic = '', outTopic = '', peerErr = null;
+
+function netStart() {
+  netStop();
+  if (!window.mqtt) { paintStatus('Hors ligne'); return; }
+  const base = 'chrono-sprint-v1/' + code + '/';
+  outTopic = base + role; inTopic = base + (role === 's' ? 'f' : 's');
+  for (const url of BROKERS) {
+    const c = mqtt.connect(url, { clientId: 'cs' + Math.random().toString(16).slice(2, 12), clean: true, reconnectPeriod: 2000, connectTimeout: 8000, keepalive: 30 });
+    c.on('connect', () => { c.subscribe(inTopic); paintStatus(); });
+    c.on('close', () => paintStatus());
+    c.on('error', () => {});
+    c.on('message', (t, b) => { let m; try { m = JSON.parse(b.toString()); } catch { return; } recv(m); });
+    clients.push(c);
+  }
+}
+function netStop() { clients.forEach(c => { try { c.end(true); } catch {} }); clients = []; lastPeer = 0; samples = []; offset = null; syncErr = null; }
+function send(m) {
+  m.mid = m.mid || Math.random().toString(36).slice(2);
+  const s = JSON.stringify(m), qos = (m.type === 'ping' || m.type === 'pong') ? 0 : 1;
+  clients.forEach(c => { if (c.connected) c.publish(outTopic, s, { qos }); });
+}
+function recv(m) {
+  const t = clock();
+  lastPeer = Date.now();
+  if (m.type === 'ping') { send({ type: 'pong', t1: Number(m.t1), t2: t }); peerErr = m.err == null ? null : Number(m.err); return; }
+  if (m.type === 'pong') { addSample(Number(m.t1), Number(m.t2), t); return; }
+  if (seen.has(m.mid)) return;
+  seen.add(m.mid);
+  if (role === 'f') finMsg(m); else if (role === 's') depMsg(m);
+}
+const peerOk = () => Date.now() - lastPeer < 3000;
+
+/* Synchro d'horloge façon NTP : on garde l'échange le plus rapide parmi les 40 derniers */
+let samples = [], offset = null, syncErr = null; // offset = horloge départ - horloge arrivée
+function addSample(t1, t2, t3) {
+  const rtt = t3 - t1;
+  if (!(rtt >= 0 && rtt < 5000)) return;
+  samples.push({ rtt, off: t2 - (t1 + t3) / 2 });
+  if (samples.length > 40) samples.shift();
+  let b = samples[0];
+  for (const s of samples) if (s.rtt < b.rtt) b = s;
+  offset = b.off; syncErr = b.rtt / 2;
+}
+setInterval(() => { if (role === 'f' && clients.length) send({ type: 'ping', t1: clock(), err: syncErr }); }, 500);
+setInterval(() => paintStatus(), 1000);
+
+function paintStatus(force) {
+  const p = $('pNet');
+  if (!role) { p.hidden = true; return; }
+  p.hidden = false;
+  const up = clients.some(c => c.connected), peer = peerOk();
+  const e = role === 'f' ? syncErr : peerErr;
+  p.textContent = force || (!up ? 'Hors ligne' : peer ? 'Connecté' + (e != null ? ' · ±' + Math.max(1, Math.round(e)) + ' ms' : '') : 'En attente');
+  p.className = 'net ' + (peer ? 'ok' : up ? '' : 'bad');
+  if (role === 's') $('joinForm').hidden = peer;
+}
+
+/* ---------- Son, voix, écran allumé ---------- */
+let ac = null;
+function audio() {
+  if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (A) ac = new A(); }
+  if (ac && ac.state !== 'running') ac.resume().catch(() => {});
+  return ac;
+}
+function tone(at, dur, freq, vol, type) {
+  const a = audio(); if (!a) return;
+  const o = a.createOscillator(), g = a.createGain();
+  o.type = type || 'square'; o.frequency.value = freq;
+  g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + 0.004);
+  g.gain.setValueAtTime(vol, at + dur - 0.01); g.gain.linearRampToValueAtTime(0, at + dur);
+  o.connect(g).connect(a.destination); o.start(at); o.stop(at + dur + 0.02);
+}
+function beep(freq, dur) { const a = audio(); if (a) tone(a.currentTime + 0.01, dur || 0.12, freq || 900, 0.5); }
+function primeSpeech() { try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {} }
+function say(txt, key) {
+  if (!$(key).checked || !window.speechSynthesis) return;
+  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(txt); u.lang = 'fr-FR'; speechSynthesis.speak(u); } catch {}
+}
+let wl = null;
+async function keepAwake() { try { if ('wakeLock' in navigator && !wl) { wl = await navigator.wakeLock.request('screen'); wl.addEventListener('release', () => { wl = null; }); } } catch {} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && role) keepAwake(); });
+
+/* ---------- Navigation ---------- */
+function show(r) {
+  role = r;
+  $('home').hidden = r !== null; $('fin').hidden = r !== 'f'; $('dep').hidden = r !== 's';
+  $('histBox').hidden = $('backHome').hidden = r === null;
+  $('roleLbl').textContent = r === 'f' ? 'Arrivée' : r === 's' ? 'Départ' : 'Chrono sprint';
+  paintHist(); paintStatus();
+}
+$('goF').onclick = () => {
+  code = LS.get('codeF', null) || newCode();
+  $('codeF').textContent = code;
+  show('f'); netStart(); keepAwake(); audio();
+};
+$('goS').onclick = () => {
+  show('s'); keepAwake(); audio();
+  const c = LS.get('codeS', '');
+  $('codeIn').value = c;
+  if (/^\d{5}$/.test(c)) { code = c; netStart(); }
+};
+$('backHome').onclick = () => { seq++; netStop(); camStop(); show(null); };
+function newCode() { const c = String(Math.floor(10000 + Math.random() * 90000)); LS.set('codeF', c); return c; }
+$('newCode').onclick = () => { code = newCode(); $('codeF').textContent = code; netStart(); };
+$('joinForm').onsubmit = e => {
+  e.preventDefault();
+  const c = $('codeIn').value.replace(/\D/g, '');
+  if (c.length !== 5) { setS('Code invalide', 'Le code compte 5 chiffres.', 'bad'); return; }
+  code = c; LS.set('codeS', c); netStart(); audio();
+  setS('Prêt', 'Connexion en cours…');
+};
+
+/* ---------- Téléphone de DÉPART ---------- */
+let seq = 0, curRun = null;
+function setS(big, sub, cls) {
+  const b = $('bigS'); b.textContent = big; b.className = 'bigNum' + (/^[\d,]+$/.test(big) ? '' : ' word');
+  const s = $('subS'); s.textContent = sub || ''; s.className = 'sub' + (cls ? ' ' + cls : '');
+}
+function running(on) { $('launch').hidden = on; $('cancel').hidden = !on; }
+$('launch').onclick = async () => {
+  audio(); primeSpeech(); keepAwake();
+  if (!peerOk()) { setS('Pas connecté', 'Le téléphone d’arrivée est injoignable. Vérifie le code et la connexion.', 'bad'); return; }
+  const tok = ++seq, dist = Math.max(0, Number($('dist').value) || 0), delay = Number($('delay').value) || 10;
+  LS.set('dist', dist); LS.set('delay', delay);
+  running(true); curRun = null;
+  send({ type: 'prep' });
+  try {
+    for (let s = delay; s > 0; s--) {
+      setS(String(s), 'Mise en place');
+      if (s <= 3) beep(600, 0.08);
+      await sleepTok(1000, tok);
+    }
+    setS('À vos marques', '');
+    if ($('voiceS').checked) say('À vos marques', 'voiceS'); else beep(500, 0.25);
+    await sleepTok(4000 + Math.random() * 1000, tok);
+    setS('Prêts', '');
+    if ($('voiceS').checked) say('Prêts', 'voiceS'); else beep(500, 0.25);
+    send({ type: 'set' });
+    await sleepTok(1600 + Math.random() * 1400, tok);
+    const a = audio();
+    let tStart = clock();
+    if (a && a.state === 'running') {
+      const at = a.currentTime + 0.06;
+      tone(at, 0.35, 1000, 1);
+      const ts = a.getOutputTimestamp ? a.getOutputTimestamp() : null;
+      if (ts && ts.performanceTime > 0) tStart = performance.timeOrigin + ts.performanceTime + (at - ts.contextTime) * 1000;
+      else tStart = clock() + 60 + (a.outputLatency || a.baseLatency || 0) * 1000;
+    }
+    curRun = { id: Date.now().toString(36), tStart, dist };
+    send({ type: 'go', run: curRun.id, t: tStart, dist });
+    setS('0,00', 'En course');
+    tickS(tok);
+  } catch { /* annulé */ }
+};
+function tickS(tok) {
+  if (tok !== seq || !curRun) return;
+  const e = (clock() - curRun.tStart) / 1000;
+  if (e >= 0) $('bigS').textContent = fmt(e);
+  requestAnimationFrame(() => tickS(tok));
+}
+$('cancel').onclick = () => { seq++; curRun = null; send({ type: 'cancel' }); running(false); setS('Prêt', 'Départ annulé.'); };
+function depMsg(m) {
+  if (m.type === 'ack') {
+    if (m.cam === false) { seq++; curRun = null; running(false); setS('Caméra', 'La caméra de l’arrivée est désactivée.', 'bad'); }
+    else $('subS').textContent = 'En course. Arrivée prête.';
+  }
+  if (m.type === 'result') {
+    seq++; curRun = null; running(false);
+    const r = cleanResult(m);
+    setS(fmt(r.time), resultLine(r), 'ok');
+    say(fmt(r.time) + ' secondes', 'voiceS');
+    addHist(r);
+  }
+  if (m.type === 'timeout') { seq++; curRun = null; running(false); setS('Aucun passage', 'Rien n’a été détecté à l’arrivée.', 'bad'); }
+}
+
+/* ---------- Téléphone d'ARRIVÉE ---------- */
+let stream = null, run = null, runTimer = null, resetBg = false, capOK = false, demoCross = null;
+function setF(big, sub, cls) {
+  const b = $('bigF'); b.textContent = big; b.className = 'bigNum' + (/^[\d,]+$/.test(big) ? '' : ' word');
+  const s = $('subF'); s.textContent = sub || ''; s.className = 'sub' + (cls ? ' ' + cls : '');
+}
+function finMsg(m) {
+  if (m.type === 'prep') setF('Mise en place', 'Le coureur se prépare.');
+  if (m.type === 'set') { setF('Prêts', 'Départ imminent.'); resetBg = true; }
+  if (m.type === 'go') {
+    if (!stream) { send({ type: 'ack', run: m.run, cam: false }); setF('Caméra', 'Active la caméra avant le départ.', 'bad'); return; }
+    const tS = Number(m.t);
+    run = { id: m.run, tS, dist: Number(m.dist) || 0, minT: offset == null ? clock() + 300 : tS - offset + 800 };
+    if (DEMO) demoCross = tS - (offset || 0) + 3000;
+    send({ type: 'ack', run: m.run, cam: true });
+    setF('En course', 'En attente du passage.');
+    armTimeout(45000);
+  }
+  if (m.type === 'cancel') { run = null; clearTimeout(runTimer); setF('En attente', 'Départ annulé.'); }
+}
+function armTimeout(ms) {
+  clearTimeout(runTimer);
+  runTimer = setTimeout(() => {
+    if (!run) return;
+    if (!run.test) send({ type: 'timeout', run: run.id });
+    run = null; setF('Aucun passage', 'Rien n’a été détecté.', 'bad');
+  }, ms);
+}
+$('testBtn').onclick = () => {
+  audio(); primeSpeech();
+  if (!stream) { setF('Caméra', 'Active d’abord la caméra.', 'bad'); return; }
+  run = { test: true, minT: clock() + 300 }; resetBg = true;
+  if (DEMO) demoCross = clock() + 1000;
+  setF('Test', 'Passe devant la caméra.');
+  armTimeout(20000);
+};
+function crossed(tc) {
+  const r = run; run = null; clearTimeout(runTimer);
+  if (r.test) { beep(1300, 0.2); setF('Détecté', 'La détection fonctionne.', 'ok'); return; }
+  if (offset == null) { setF('Erreur', 'Synchronisation en cours. Relance un départ.', 'bad'); send({ type: 'timeout', run: r.id }); return; }
+  const time = (tc - (r.tS - offset)) / 1000;
+  const res = { type: 'result', run: r.id, time, dist: r.dist, err: syncErr, approx: !capOK };
+  send(res);
+  const h = cleanResult(res);
+  beep(1300, 0.15);
+  setF(fmt(h.time), resultLine(h), 'ok');
+  say(fmt(h.time) + ' secondes', 'voiceF');
+  addHist(h);
+}
+
+/* Caméra */
+$('camBtn').onclick = camStart;
+async function camStart() {
+  audio(); primeSpeech(); keepAwake();
+  try {
+    if (DEMO) stream = demoStream();
+    else {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('la caméra exige une page en https');
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60 } } });
+    }
+    const v = $('vid');
+    v.srcObject = stream;
+    await v.play();
+    const fit = () => { if (v.videoWidth) $('stage').style.aspectRatio = v.videoWidth + '/' + v.videoHeight; };
+    v.onloadedmetadata = fit; v.onresize = fit; fit();
+    $('camBtn').hidden = true; $('band').hidden = false;
+    setF('En attente', 'Cale la bande sur la ligne, puis lance un test.');
+    loop();
+  } catch (e) {
+    stream = null;
+    setF('Caméra', 'Caméra indisponible : ' + (e && e.message ? e.message : e), 'bad');
+  }
+}
+function camStop() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; $('camBtn').hidden = false; $('band').hidden = true; }
+
+/* Détection : on compare une fine bande verticale (la ligne) à l'image de fond */
+const CW = 8, CH = 72, N = CW * CH;
+const cv = document.createElement('canvas'); cv.width = CW; cv.height = CH;
+const cx = cv.getContext('2d', { willReadFrequently: true });
+let bg = null, prevA = 0, prevT = 0, highSince = 0;
+const g = new Float32Array(N);
+function frame(t) {
+  const v = $('vid');
+  if (!stream || !v.videoWidth) return;
+  const pos = Number($('pos').value) / 100, thr = Number($('thr').value) / 100;
+  const vw = v.videoWidth, vh = v.videoHeight, bw = Math.max(4, vw * 0.05);
+  cx.drawImage(v, Math.min(vw - bw, Math.max(0, vw * pos - bw / 2)), 0, bw, vh, 0, 0, CW, CH);
+  const d = cx.getImageData(0, 0, CW, CH).data;
+  for (let i = 0; i < N; i++) g[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
+  if (!bg || resetBg) { bg = Float32Array.from(g); resetBg = false; prevA = 0; prevT = t; return; }
+  let c = 0;
+  for (let i = 0; i < N; i++) if (Math.abs(g[i] - bg[i]) > 28) c++;
+  const a = c / N;
+  if (a < 0.08) { for (let i = 0; i < N; i++) bg[i] += (g[i] - bg[i]) * 0.08; highSince = 0; }
+  else if (!run) { if (!highSince) highSince = t; else if (t - highSince > 3000) { resetBg = true; highSince = 0; } }
+  $('mFill').style.width = Math.min(100, a * 100) + '%';
+  $('band').classList.toggle('hit', a >= thr);
+  if (run && t >= run.minT && prevA < thr && a >= thr) {
+    const k = (thr - prevA) / ((a - prevA) || 1);
+    crossed(prevT + k * (t - prevT));
+  }
+  prevA = a; prevT = t;
+}
+let looping = false;
+function loop() {
+  if (looping) return; looping = true;
+  const v = $('vid');
+  if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+    const cb = (now, md) => {
+      const ct = md && md.captureTime;
+      capOK = ct > 0 && Math.abs(ct - performance.now()) < 1000;
+      frame(performance.timeOrigin + (capOK ? ct : now));
+      v.requestVideoFrameCallback(cb);
+    };
+    v.requestVideoFrameCallback(cb);
+  } else {
+    const f = now => { capOK = false; frame(performance.timeOrigin + now); requestAnimationFrame(f); };
+    requestAnimationFrame(f);
+  }
+}
+function paintBand() {
+  $('band').style.left = (Number($('pos').value) - 2.5) + '%';
+  $('mThr').style.left = $('thr').value + '%';
+  $('thrV').textContent = $('thr').value;
+}
+for (const id of ['pos', 'thr']) $(id).addEventListener('input', () => { LS.set(id, Number($(id).value)); paintBand(); resetBg = id === 'pos'; });
+
+/* Mode démo (?demo) : fausse caméra avec un coureur qui passe la ligne 3,00 s après le départ */
+function demoStream() {
+  const c = document.createElement('canvas'); c.width = 640; c.height = 360;
+  const x = c.getContext('2d');
+  const draw = () => {
+    x.fillStyle = '#6f8062'; x.fillRect(0, 0, 640, 360);
+    x.fillStyle = '#c8402a'; x.fillRect(0, 250, 640, 110);
+    if (demoCross) {
+      const lead = 640 * Number($('pos').value) / 100 - 16 + (clock() - demoCross) * 0.6;
+      x.fillStyle = '#1b1b2a'; x.fillRect(lead - 90, 50, 90, 270);
+    }
+    requestAnimationFrame(draw);
+  };
+  draw();
+  return c.captureStream(60);
+}
+
+/* ---------- Historique ---------- */
+function cleanResult(m) {
+  return { time: Number(m.time) || 0, dist: Number(m.dist) || 0, err: m.err == null ? null : Number(m.err), approx: !!m.approx, at: Date.now() };
+}
+function resultLine(r) {
+  const parts = [];
+  if (r.dist) parts.push(r.dist + ' m', kmh(r.dist, r.time) + ' km/h');
+  if (r.err != null) parts.push('±' + Math.max(1, Math.round(r.err)) + ' ms');
+  return parts.join(' · ');
+}
+function addHist(r) { const h = LS.get('hist', []); h.unshift(r); LS.set('hist', h.slice(0, 300)); paintHist(); }
+function paintHist() {
+  const h = LS.get('hist', []);
+  const bestBy = {};
+  for (const r of h) if (!(bestBy[r.dist] <= r.time)) bestBy[r.dist] = r.time;
+  $('hist').innerHTML = h.length ? h.map(r => {
+    const d = new Date(Number(r.at)), dist = Number(r.dist), t = Number(r.time);
+    const when = d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    return '<li><div class="when"><span>' + when + '</span>' + (dist && bestBy[dist] === t ? '<span class="pr">Record</span>' : '') + '</div>' +
+      '<div class="stats"><div><span>Temps</span><b>' + fmt(t) + ' s</b></div><div><span>Distance</span><b>' + (dist ? dist + ' m' : '-') + '</b></div>' +
+      '<div><span>Vitesse</span><b>' + (dist ? kmh(dist, t) + ' km/h' : '-') + '</b></div></div></li>';
+  }).join('') : '<li class="lbl">Aucune course enregistrée.</li>';
+  const dists = Object.keys(bestBy).filter(k => Number(k) > 0);
+  $('best').textContent = dists.length ? 'Records : ' + dists.map(k => k + ' m en ' + fmt(bestBy[k]) + ' s').join(', ') : '';
+}
+$('copyH').onclick = async () => {
+  const h = LS.get('hist', []);
+  const txt = ['date;distance_m;temps_s'].concat(h.map(r => new Date(r.at).toLocaleString('fr-FR') + ';' + r.dist + ';' + fmt(r.time))).join('\n');
+  try { await navigator.clipboard.writeText(txt); $('copyH').textContent = 'Copié'; } catch { $('copyH').textContent = 'Échec de la copie'; }
+  setTimeout(() => { $('copyH').textContent = 'Copier'; }, 2000);
+};
+let clearArm = null;
+$('clearH').onclick = () => {
+  if (!clearArm) { $('clearH').textContent = 'Confirmer'; clearArm = setTimeout(() => { clearArm = null; $('clearH').textContent = 'Effacer'; }, 3000); return; }
+  clearTimeout(clearArm); clearArm = null; $('clearH').textContent = 'Effacer';
+  LS.set('hist', []); paintHist();
+};
+
+/* ---------- Réglages mémorisés ---------- */
+$('pos').value = LS.get('pos', 50); $('thr').value = LS.get('thr', 25);
+$('dist').value = LS.get('dist', 60); $('delay').value = String(LS.get('delay', 10));
+for (const id of ['voiceS', 'voiceF']) { $(id).checked = LS.get(id, true); $(id).onchange = () => LS.set(id, $(id).checked); }
+paintBand();
+show(null);
+if (DEMO) window.__chrono = { get offset() { return offset; }, get syncErr() { return syncErr; }, get capOK() { return capOK; } };
+}
+</script>
+</body>
+</html>
