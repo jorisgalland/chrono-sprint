@@ -278,6 +278,61 @@ function tone(at, dur, freq, vol, type) {
   g.gain.setValueAtTime(vol, at + dur - 0.01); g.gain.linearRampToValueAtTime(0, at + dur);
   o.connect(g).connect(a.destination); o.start(at); o.stop(at + dur + 0.02);
 }
+/* Gros bip de départ. Sur iPhone, la voix peut couper le son Web Audio et le bouton silencieux le rend muet :
+   on passe la session audio en mode lecture, on relance le contexte, et sinon on joue un fichier son. */
+function wavBlob(sec, freq) {
+  const sr = 22050, n = Math.round(sr * sec), b = new ArrayBuffer(44 + n * 2), d = new DataView(b);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) d.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+  d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+  d.setUint32(24, sr, true); d.setUint32(28, sr * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true);
+  w(36, 'data'); d.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) {
+    const v = freq ? (Math.floor(i * 2 * freq / sr) % 2 ? 0.9 : -0.9) : 0;
+    d.setInt16(44 + i * 2, Math.round(v * 32767), true);
+  }
+  return new Blob([b], { type: 'audio/wav' });
+}
+let htmlBeep = null, beepURL = null;
+function unlockAudio() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  audio();
+  try {
+    if (!htmlBeep) { htmlBeep = new Audio(); htmlBeep.preload = 'auto'; beepURL = URL.createObjectURL(wavBlob(0.5, 1000)); }
+    htmlBeep.src = URL.createObjectURL(wavBlob(0.05, 0));
+    const p = htmlBeep.play();
+    const arm = () => { htmlBeep.pause(); htmlBeep.src = beepURL; htmlBeep.load(); };
+    if (p && p.then) p.then(arm, arm); else arm();
+  } catch {}
+}
+async function bigBeep() {
+  const a = audio();
+  if (a && a.state !== 'running') { try { await Promise.race([a.resume(), new Promise(r => setTimeout(r, 300))]); } catch {} }
+  if (a && a.state === 'running') {
+    const lead = 0.06, now0 = clock(), at = a.currentTime + lead;
+    tone(at, 0.5, 1000, 0.8);
+    tone(at, 0.5, 1260, 0.6);
+    // maintenant + délai programmé + latence de sortie (si elle est plausible)
+    const lat = [a.outputLatency, a.baseLatency].find(x => x > 0 && x < 0.3) || 0;
+    let t = now0 + (lead + lat) * 1000;
+    // Horodatage précis du navigateur, seulement s'il est cohérent (faux sur iPhone)
+    try {
+      const ts = a.getOutputTimestamp ? a.getOutputTimestamp() : null;
+      if (ts && ts.performanceTime > 0) {
+        const fine = performance.timeOrigin + ts.performanceTime + (at - ts.contextTime) * 1000;
+        if (Math.abs(fine - t) < 150) t = fine;
+      }
+    } catch {}
+    return t;
+  }
+  if (htmlBeep) {
+    try { htmlBeep.currentTime = 0; } catch {}
+    const t = clock();
+    htmlBeep.play().catch(() => {});
+    return t + 40;
+  }
+  return clock();
+}
 function beep(freq, dur) { const a = audio(); if (a) tone(a.currentTime + 0.01, dur || 0.12, freq || 900, 0.5); }
 function primeSpeech() { try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {} }
 function say(txt, key) {
@@ -326,7 +381,7 @@ function setS(big, sub, cls) {
 }
 function running(on) { $('launch').hidden = on; $('cancel').hidden = !on; }
 $('launch').onclick = async () => {
-  audio(); primeSpeech(); keepAwake();
+  unlockAudio(); primeSpeech(); keepAwake();
   if (!peerOk()) { setS('Pas connecté', 'Le téléphone d’arrivée est injoignable. Vérifie le code et la connexion.', 'bad'); return; }
   const tok = ++seq, dist = Math.max(0, Number($('dist').value) || 0), delay = Number($('delay').value) || 10;
   LS.set('dist', dist); LS.set('delay', delay);
@@ -345,23 +400,8 @@ $('launch').onclick = async () => {
     if ($('voiceS').checked) say('Prêts', 'voiceS'); else beep(500, 0.25);
     send({ type: 'set' });
     await sleepTok(1600 + Math.random() * 1400, tok);
-    const a = audio();
-    let tStart = clock();
-    if (a && a.state === 'running') {
-      const lead = 0.06, now0 = clock(), at = a.currentTime + lead;
-      tone(at, 0.35, 1000, 1);
-      // Estimation simple : maintenant + délai programmé + latence de sortie (si elle est plausible)
-      const lat = [a.outputLatency, a.baseLatency].find(x => x > 0 && x < 0.3) || 0;
-      tStart = now0 + (lead + lat) * 1000;
-      // Horodatage précis du navigateur, seulement s'il est cohérent (faux sur iPhone)
-      try {
-        const ts = a.getOutputTimestamp ? a.getOutputTimestamp() : null;
-        if (ts && ts.performanceTime > 0) {
-          const fine = performance.timeOrigin + ts.performanceTime + (at - ts.contextTime) * 1000;
-          if (Math.abs(fine - tStart) < 150) tStart = fine;
-        }
-      } catch {}
-    }
+    let tStart = await bigBeep();
+    if (tok !== seq) throw 0;
     if (!(Math.abs(tStart - clock()) < 500)) tStart = clock();
     curRun = { id: Date.now().toString(36), tStart, dist };
     send({ type: 'go', run: curRun.id, t: tStart, dist });
