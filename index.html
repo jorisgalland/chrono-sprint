@@ -64,6 +64,8 @@ main{max-width:640px;margin:0 auto;padding-bottom:40px}
 .go{display:grid;place-items:center;padding-top:20px}
 .round{width:104px;height:104px;border-radius:50%;border:0;background:var(--or);color:#fff;font-weight:700;font-size:17px}
 .round:active{background:var(--or2)}
+.round.small{font-size:15px}
+.prog{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;padding-top:8px;border-top:1px solid var(--line);font-size:15px;text-align:left}
 .round.stop{background:var(--ink);color:var(--card)}
 
 .field{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);min-height:56px}
@@ -115,7 +117,7 @@ input[type=range]{accent-color:var(--or);width:100%;border:0;padding:0;backgroun
       <li>Ouvre Arrivée sur le premier téléphone et note le code.</li>
       <li>Ouvre Départ sur le second et saisis ce code.</li>
       <li>Pose le téléphone d’arrivée au bord de la piste, à 2 à 4 m du couloir, à hauteur de hanche. Cale la bande orange sur la ligne.</li>
-      <li>Au départ, appuie sur Départ et mets-toi en place.</li>
+      <li>Avec les deux téléphones côte à côte, programme tes départs. Pose ensuite le téléphone de départ à côté de ta ligne de départ.</li>
     </ol>
   </div>
 </section>
@@ -131,7 +133,8 @@ input[type=range]{accent-color:var(--or);width:100%;border:0;padding:0;backgroun
     <button id="camBtn" class="btn pri auto" type="button">Activer la caméra</button>
   </div>
   <div class="meter" title="Part de la ligne couverte"><div id="mFill"></div><div id="mThr"></div></div>
-  <div class="card big"><span class="lbl">Temps</span><div id="bigF" class="bigNum word">En attente</div><div id="subF" class="sub">Active la caméra et cale la bande sur la ligne.</div></div>
+  <div class="card big"><span class="lbl">Temps</span><div id="bigF" class="bigNum word">En attente</div><div id="subF" class="sub">Active la caméra et cale la bande sur la ligne.</div>
+    <div id="progF" class="prog" hidden><span id="progT"></span><button id="progX" class="btn ghost auto" type="button">Annuler</button></div></div>
   <div id="pfBox" class="card" hidden>
     <h2>Photo finish</h2>
     <div id="pfN" class="lbl"></div>
@@ -164,17 +167,27 @@ input[type=range]{accent-color:var(--or);width:100%;border:0;padding:0;backgroun
     <button class="btn pri">Connecter</button>
   </form>
   <div class="card big">
-    <span class="lbl">Temps</span>
+    <span id="lblS" class="lbl">Temps</span>
     <div id="bigS" class="bigNum word">Prêt</div>
     <div id="subS" class="sub"></div>
     <div class="go"><button id="launch" class="round" type="button">Départ</button><button id="cancel" class="round stop" type="button" hidden>Stop</button></div>
   </div>
   <div class="card">
     <h2>Réglages</h2>
-    <div class="field"><label for="delay">Mise en place</label>
+    <div class="field"><label for="mode">Mode</label>
+      <select id="mode"><option value="prog" selected>Programmé, sans réseau</option><option value="live">En direct</option></select></div>
+    <div class="field" data-mode="prog"><label for="first">Premier départ dans</label>
+      <select id="first"><option value="1">1 min</option><option value="2" selected>2 min</option><option value="3">3 min</option><option value="5">5 min</option></select></div>
+    <div class="field" data-mode="prog"><label for="count">Nombre de départs</label>
+      <select id="count"><option selected>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></div>
+    <div class="field" data-mode="prog"><label for="rest">Un départ toutes les</label>
+      <select id="rest"><option value="2">2 min</option><option value="3">3 min</option><option value="4">4 min</option><option value="5" selected>5 min</option><option value="8">8 min</option></select></div>
+    <div class="field" data-mode="live"><label for="delay">Mise en place</label>
       <select id="delay"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="15">15 s</option><option value="20">20 s</option><option value="30">30 s</option></select></div>
     <div class="field"><label for="dist">Distance (m)</label><input id="dist" type="number" inputmode="numeric" min="0" max="1000" value="60"></div>
     <div class="field"><label for="voiceS">Annonce vocale</label><input type="checkbox" class="sw" id="voiceS" checked></div>
+    <p class="hint" data-mode="prog">Programme avec les téléphones côte à côte, puis éloigne-toi. Garde les deux écrans allumés et l’app ouverte.</p>
+    <p class="hint" data-mode="live">Les deux téléphones doivent rester connectés à internet.</p>
     <p class="hint">Volume au maximum, sans écouteurs Bluetooth. Le temps inclut la réaction au bip.</p>
   </div>
 </section>
@@ -200,6 +213,9 @@ const DEMO = /[?&]demo\b/.test(location.search);
 const fmt = s => Number(s).toFixed(2).replace('.', ',');
 const kmh = (d, t) => (d / t * 3.6).toFixed(1).replace('.', ',');
 const sleepTok = (ms, tok) => new Promise((res, rej) => setTimeout(() => tok === seq ? res() : rej(0), ms));
+
+const mmss = ms => { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+const MIN = DEMO ? 10000 : 60000; // en démo, une minute dure 10 s
 
 let role = null, code = null;
 
@@ -243,8 +259,8 @@ let samples = [], offset = null, syncErr = null; // offset = horloge départ - h
 function addSample(t1, t2, t3) {
   const rtt = t3 - t1;
   if (!(rtt >= 0 && rtt < 5000)) return;
-  samples.push({ rtt, off: t2 - (t1 + t3) / 2 });
-  if (samples.length > 40) samples.shift();
+  samples.push({ rtt, off: t2 - (t1 + t3) / 2, at: t3 });
+  samples = samples.filter(s => t3 - s.at < 30000).slice(-40);
   let b = samples[0];
   for (const s of samples) if (s.rtt < b.rtt) b = s;
   offset = b.off; syncErr = b.rtt / 2;
@@ -258,9 +274,13 @@ function paintStatus(force) {
   p.hidden = false;
   const up = clients.some(c => c.connected), peer = peerOk();
   const e = role === 'f' ? syncErr : peerErr;
-  p.textContent = force || (!up ? 'Hors ligne' : peer ? 'Connecté' + (e != null ? ' · ±' + Math.max(1, Math.round(e)) + ' ms' : '') : 'En attente');
-  p.className = 'net ' + (peer ? 'ok' : up ? '' : 'bad');
-  if (role === 's') $('joinForm').hidden = peer;
+  const solo = !peer && (role === 'f' ? prog : progS);
+  p.textContent = force || (solo ? 'Autonome' : !up ? 'Hors ligne' : peer ? 'Connecté' + (e != null ? ' · ±' + Math.max(1, Math.round(e)) + ' ms' : '') : 'En attente');
+  p.className = 'net ' + (peer ? 'ok' : up || solo ? '' : 'bad');
+  if (role === 's') {
+    $('joinForm').hidden = peer || !!progS;
+    if (peer && $('subS').textContent === 'Connexion en cours…') $('subS').textContent = '';
+  }
 }
 
 /* ---------- Son, voix, écran allumé ---------- */
@@ -305,27 +325,29 @@ function unlockAudio() {
     if (p && p.then) p.then(arm, arm); else arm();
   } catch {}
 }
-async function bigBeep() {
+async function bigBeep(target) { // target : heure exacte voulue (départ programmé), sinon tout de suite
   const a = audio();
   if (a && a.state !== 'running') { try { await Promise.race([a.resume(), new Promise(r => setTimeout(r, 300))]); } catch {} }
   if (a && a.state === 'running') {
-    const lead = 0.06, now0 = clock(), at = a.currentTime + lead;
-    tone(at, 0.5, 1000, 0.8);
-    tone(at, 0.5, 1260, 0.6);
-    // maintenant + délai programmé + latence de sortie (si elle est plausible)
+    // base : heure à laquelle sort un son programmé maintenant (avec la latence de sortie si elle est plausible)
     const lat = [a.outputLatency, a.baseLatency].find(x => x > 0 && x < 0.3) || 0;
-    let t = now0 + (lead + lat) * 1000;
+    const ctxNow = a.currentTime;
+    let base = clock() + lat * 1000;
     // Horodatage précis du navigateur, seulement s'il est cohérent (faux sur iPhone)
     try {
       const ts = a.getOutputTimestamp ? a.getOutputTimestamp() : null;
       if (ts && ts.performanceTime > 0) {
-        const fine = performance.timeOrigin + ts.performanceTime + (at - ts.contextTime) * 1000;
-        if (Math.abs(fine - t) < 150) t = fine;
+        const fine = performance.timeOrigin + ts.performanceTime + (ctxNow - ts.contextTime) * 1000;
+        if (Math.abs(fine - base) < 150) base = fine;
       }
     } catch {}
-    return t;
+    const lead = target ? Math.max(0.01, (target - base) / 1000) : 0.06;
+    tone(ctxNow + lead, 0.5, 1000, 0.8);
+    tone(ctxNow + lead, 0.5, 1260, 0.6);
+    return base + lead * 1000;
   }
   if (htmlBeep) {
+    if (target) await new Promise(r => setTimeout(r, Math.max(0, target - 40 - clock())));
     try { htmlBeep.currentTime = 0; } catch {}
     const t = clock();
     htmlBeep.play().catch(() => {});
@@ -362,7 +384,7 @@ $('goS').onclick = () => {
   $('codeIn').value = c;
   if (/^\d{5}$/.test(c)) { code = c; netStart(); }
 };
-$('backHome').onclick = () => { seq++; netStop(); camStop(); show(null); };
+$('backHome').onclick = () => { seq++; progS = null; curRun = null; running(false); progEnd(); run = null; clearTimeout(runTimer); netStop(); camStop(); show(null); };
 function newCode() { const c = String(Math.floor(10000 + Math.random() * 90000)); LS.set('codeF', c); return c; }
 $('newCode').onclick = () => { code = newCode(); $('codeF').textContent = code; netStart(); };
 $('joinForm').onsubmit = e => {
@@ -376,12 +398,100 @@ $('joinForm').onsubmit = e => {
 /* ---------- Téléphone de DÉPART ---------- */
 let seq = 0, curRun = null;
 function setS(big, sub, cls) {
-  const b = $('bigS'); b.textContent = big; b.className = 'bigNum' + (/^[\d,]+$/.test(big) ? '' : ' word');
+  const b = $('bigS'); b.textContent = big; b.className = 'bigNum' + (/^[\d,:]+$/.test(big) ? '' : ' word');
   const s = $('subS'); s.textContent = sub || ''; s.className = 'sub' + (cls ? ' ' + cls : '');
 }
 function running(on) { $('launch').hidden = on; $('cancel').hidden = !on; }
+/* Départs programmés : les deux téléphones partagent les heures des bips avant de s'éloigner */
+let progS = null, progAck = null;
+const wallNow = () => Date.now() - clock();
+async function waitUntil(t, tok, tick) {
+  for (;;) {
+    const left = t - clock();
+    if (left <= 0) return;
+    if (progS && Math.abs(wallNow() - progS.wall) > 300) throw new Error('clock');
+    if (tick) tick(left);
+    await sleepTok(Math.min(left, 200), tok);
+  }
+}
+function progSend(id, dist, plan) {
+  return new Promise(res => {
+    let iv = 0, to = 0;
+    const done = m => { clearInterval(iv); clearTimeout(to); progAck = null; res(m); };
+    const go = () => send({ type: 'prog', id, dist, runs: plan.map(p => ({ id: p.id, t: p.go })) });
+    progAck = m => { if (m.id === id) done(m); };
+    iv = setInterval(go, 1500); to = setTimeout(() => done(null), 6000);
+    go();
+  });
+}
+async function launchProg() {
+  const tok = ++seq, id = Date.now().toString(36);
+  const dist = Math.max(0, Number($('dist').value) || 0), first = Number($('first').value), n = Number($('count').value), rest = Number($('rest').value);
+  LS.set('dist', dist); LS.set('first', first); LS.set('count', n); LS.set('rest', rest);
+  running(true); curRun = null;
+  setS('Envoi', 'Programmation du téléphone d’arrivée.');
+  const t0 = clock() + first * MIN, plan = [];
+  for (let k = 0; k < n; k++) {
+    const marks = t0 + k * rest * MIN, set = marks + 4000 + Math.random() * 1000;
+    plan.push({ id: id + '-' + k, marks, set, go: set + 1600 + Math.random() * 1400 });
+  }
+  const ack = await progSend(id, dist, plan);
+  if (tok !== seq) return;
+  if (!ack || !ack.ok) {
+    if (!ack) send({ type: 'cancel' });
+    running(false);
+    if (ack && ack.why === 'cam') setS('Caméra', 'Active la caméra de l’arrivée, puis recommence.', 'bad');
+    else if (ack) setS('Pas prêt', 'Synchronisation en cours. Réessaie dans quelques secondes.', 'bad');
+    else setS('Pas reçu', 'Le téléphone d’arrivée n’a pas répondu. Rapproche les téléphones et recommence.', 'bad');
+    return;
+  }
+  progS = { wall: wallNow() };
+  const voice = $('voiceS').checked;
+  try {
+    for (let k = 0; k < n; k++) {
+      const p = plan[k], name = n > 1 ? 'Départ ' + (k + 1) + ' sur ' + n : 'Départ programmé';
+      let said = p.marks - clock() < 31000, last = 0;
+      $('lblS').textContent = 'Prochain départ';
+      await waitUntil(p.marks, tok, left => {
+        const sec = Math.ceil(left / 1000);
+        setS(mmss(left), name + '. Tu peux t’éloigner.');
+        if (!said && sec <= 30) { said = true; say('Départ dans 30 secondes', 'voiceS'); }
+        if (sec <= 3 && sec !== last) { last = sec; beep(600, 0.08); }
+      });
+      $('lblS').textContent = name;
+      setS('À vos marques', '');
+      if (voice) say('À vos marques', 'voiceS'); else beep(500, 0.25);
+      await waitUntil(p.set, tok);
+      setS('Prêts', '');
+      if (voice) say('Prêts', 'voiceS'); else beep(500, 0.25);
+      await waitUntil(p.go - 700, tok);
+      const t = await bigBeep(p.go);
+      await waitUntil(p.go, tok);
+      if (Math.abs(t - p.go) > 60) setS('Départ manqué', 'Le bip est parti en retard. Ne compte pas cette course.', 'bad');
+      else { setS('0,00', 'Le temps s’affiche à l’arrivée.'); curRun = { id: p.id, tStart: p.go, dist }; tickS(tok); }
+      await waitUntil(Math.min(p.go + 15000, k + 1 < n ? plan[k + 1].marks - 5000 : Infinity), tok);
+      curRun = null;
+    }
+    const got = progS.got === plan[n - 1].id;
+    progS = null; running(false); $('lblS').textContent = 'Temps';
+    if (!got) setS('Terminé', 'Rapproche les téléphones pour récupérer les temps ici.', 'ok');
+  } catch (e) {
+    if (tok !== seq) return;
+    seq++; progS = null; curRun = null; running(false); $('lblS').textContent = 'Temps';
+    setS('Horloge décalée', 'Le téléphone s’est mis en veille. Rapproche les téléphones et reprogramme.', 'bad');
+  }
+}
+function paintMode() {
+  const m = $('mode').value;
+  document.querySelectorAll('[data-mode]').forEach(e => { e.hidden = e.dataset.mode !== m; });
+  $('launch').textContent = m === 'prog' ? 'Programmer' : 'Départ';
+  $('launch').classList.toggle('small', m === 'prog');
+}
+$('mode').onchange = () => { LS.set('mode', $('mode').value); paintMode(); };
+
 $('launch').onclick = async () => {
   unlockAudio(); primeSpeech(); keepAwake();
+  if (peerOk() && $('mode').value === 'prog') { launchProg(); return; }
   if (!peerOk()) { setS('Pas connecté', 'Le téléphone d’arrivée est injoignable. Vérifie le code et la connexion.', 'bad'); return; }
   const tok = ++seq, dist = Math.max(0, Number($('dist').value) || 0), delay = Number($('delay').value) || 10;
   LS.set('dist', dist); LS.set('delay', delay);
@@ -415,31 +525,95 @@ function tickS(tok) {
   if (e >= 0) $('bigS').textContent = fmt(e);
   requestAnimationFrame(() => tickS(tok));
 }
-$('cancel').onclick = () => { seq++; curRun = null; send({ type: 'cancel' }); running(false); setS('Prêt', 'Départ annulé.'); };
+$('cancel').onclick = () => {
+  const alone = progS && !peerOk();
+  seq++; curRun = null; progS = null; send({ type: 'cancel' }); running(false); $('lblS').textContent = 'Temps';
+  setS('Prêt', alone ? 'Série annulée ici. Annule-la aussi sur le téléphone d’arrivée.' : 'Départ annulé.');
+};
 function depMsg(m) {
+  if (m.type === 'progok') { if (progAck) progAck(m); return; }
+  if (m.type === 'result') { depResult(m); return; }
+  if (m.type === 'fix') { fixResult(String(m.run || ''), Number(m.time) || 0, progS ? () => {} : setS); return; }
+  if (progS) return; // série programmée : le téléphone suit son propre horaire
   if (m.type === 'ack') {
     if (m.cam === false) { seq++; curRun = null; running(false); setS('Caméra', 'La caméra de l’arrivée est désactivée.', 'bad'); }
     else if (m.clock === false) { seq++; curRun = null; running(false); setS('Erreur', 'Heure de départ incohérente. Relance un départ.', 'bad'); }
     else $('subS').textContent = 'En course. Arrivée prête.';
   }
-  if (m.type === 'result') {
-    seq++; curRun = null; running(false);
-    const r = cleanResult(m);
-    setS(fmt(r.time), resultLine(r), 'ok');
-    say(fmt(r.time) + ' secondes', 'voiceS');
-    addHist(r);
-  }
-  if (m.type === 'fix') fixResult(String(m.run || ''), Number(m.time) || 0, setS);
   if (m.type === 'timeout') { seq++; curRun = null; running(false); setS('Aucun passage', 'Rien n’a été détecté à l’arrivée.', 'bad'); }
 }
 
+function depResult(m) {
+  const r = cleanResult(m), old = LS.get('hist', []).find(x => x.run === r.run);
+  send({ type: 'got', run: r.run, time: r.time });
+  const live = !progS && curRun && curRun.id === r.run;
+  if (live) { seq++; curRun = null; running(false); say(fmt(r.time) + ' secondes', 'voiceS'); }
+  const now = progS && curRun && curRun.id === r.run; // série en cours, mais réseau encore présent
+  if (now) { curRun = null; progS.got = r.run; }
+  if (live || now || (!old && !progS)) setS(fmt(r.time), resultLine(r), 'ok');
+  if (!old) addHist(r);
+  else if (old.time !== r.time) fixResult(r.run, r.time, progS ? () => {} : setS);
+}
+
 /* ---------- Téléphone d'ARRIVÉE ---------- */
+/* Temps pas encore reçus par le départ : renvoyés dès que les téléphones se retrouvent */
+let pending = LS.get('pending', []);
+function queueResult(r) { pending = pending.filter(x => x.run !== r.run).concat({ ...r }).slice(-50); LS.set('pending', pending); }
+function flushResults() { if (role === 'f' && peerOk()) for (const r of pending) send({ ...r, type: 'result' }); }
+setInterval(flushResults, 2000);
+
+/* Série programmée : ce téléphone s'arme seul à l'heure de chaque bip */
+let prog = null;
+function progEnd() { prog = null; $('progF').hidden = true; }
+$('progX').onclick = () => { progEnd(); if (run && !run.test) { run = null; clearTimeout(runTimer); } setF('En attente', 'Série annulée.'); };
+function progTick() {
+  if (!prog) return;
+  if (Math.abs(wallNow() - prog.wall) > 300) {
+    progEnd(); run = null; clearTimeout(runTimer);
+    setF('Horloge décalée', 'Le téléphone s’est mis en veille. Rapproche les téléphones et reprogramme.', 'bad');
+    return;
+  }
+  // Si les téléphones sont encore à portée, on profite d'une synchro plus récente
+  if (peerOk() && samples.length >= 8 && syncErr <= prog.err * 1.5) { prog.off = offset; prog.err = syncErr; }
+  const n = prog.runs[prog.k];
+  if (n && clock() >= n.t - prog.off - 300) {
+    const startF = n.t - prog.off;
+    pfClear(); resetBg = true; prog.k++;
+    run = { id: n.id, startF, err: prog.err, dist: prog.dist, minT: startF + 800 };
+    if (DEMO) demoCross = startF + 3000;
+    setF('En course', 'En attente du passage.');
+    armTimeout(45000);
+  }
+  const next = prog.runs[prog.k], total = prog.runs.length;
+  if (next) $('progT').textContent = 'Départ ' + (prog.k + 1) + ' sur ' + total + ' dans ' + mmss(next.t - prog.off - clock());
+  else if (run) $('progT').textContent = 'Départ ' + total + ' sur ' + total;
+  else { progEnd(); return; }
+  $('progF').hidden = false;
+}
+setInterval(progTick, 100);
+
 let stream = null, run = null, runTimer = null, resetBg = false, capOK = false, demoCross = null;
 function setF(big, sub, cls) {
-  const b = $('bigF'); b.textContent = big; b.className = 'bigNum' + (/^[\d,]+$/.test(big) ? '' : ' word');
+  const b = $('bigF'); b.textContent = big; b.className = 'bigNum' + (/^[\d,:]+$/.test(big) ? '' : ' word');
   const s = $('subF'); s.textContent = sub || ''; s.className = 'sub' + (cls ? ' ' + cls : '');
 }
 function finMsg(m) {
+  if (m.type === 'got') { pending = pending.filter(r => !(r.run === m.run && r.time === m.time)); LS.set('pending', pending); return; }
+  if (m.type === 'prog') {
+    const no = why => send({ type: 'progok', id: m.id, ok: false, why });
+    if (prog && prog.id === m.id) { send({ type: 'progok', id: m.id, ok: true }); return; }
+    if (!stream) { no('cam'); setF('Caméra', 'Active la caméra avant de programmer.', 'bad'); return; }
+    if (offset == null || samples.length < 8) { no('sync'); return; }
+    const runs = (Array.isArray(m.runs) ? m.runs : []).slice(0, 20).map(r => ({ id: String(r.id), t: Number(r.t) })).filter(r => r.t - offset > clock());
+    if (!runs.length) { no('sync'); return; }
+    run = null; clearTimeout(runTimer); pfClear();
+    prog = { id: m.id, runs, k: 0, dist: Number(m.dist) || 0, off: offset, err: syncErr, wall: wallNow() };
+    send({ type: 'progok', id: m.id, ok: true });
+    setF('Programmé', 'Tu peux éloigner le téléphone de départ.');
+    progTick();
+    return;
+  }
+  if (m.type === 'prep' || m.type === 'cancel') progEnd();
   if (m.type === 'prep') setF('Mise en place', 'Le coureur se prépare.');
   if (m.type === 'set') { setF('Prêts', 'Départ imminent.'); resetBg = true; }
   if (m.type === 'go') {
@@ -479,12 +653,12 @@ $('testBtn').onclick = () => {
 function crossed(tc) {
   const r = run; run = null; clearTimeout(runTimer);
   if (r.test) { pfStart(tc, null, null, true); beep(1300, 0.2); setF('Détecté', 'La détection fonctionne.', 'ok'); return; }
-  if (offset == null) { setF('Erreur', 'Synchronisation en cours. Relance un départ.', 'bad'); send({ type: 'timeout', run: r.id }); return; }
-  pfStart(tc, r.tS - offset, r.id, false);
-  const time = (tc - (r.tS - offset)) / 1000;
-  const res = { type: 'result', run: r.id, time, dist: r.dist, err: syncErr, approx: !capOK };
-  send(res);
-  const h = cleanResult(res);
+  const s0 = r.startF != null ? r.startF : offset == null ? null : r.tS - offset;
+  if (s0 == null) { setF('Erreur', 'Synchronisation en cours. Relance un départ.', 'bad'); send({ type: 'timeout', run: r.id }); return; }
+  pfStart(tc, s0, r.id, false);
+  const time = (tc - s0) / 1000;
+  const h = cleanResult({ run: r.id, time, dist: r.dist, err: r.err != null ? r.err : syncErr, approx: !capOK });
+  queueResult(h); flushResults();
   beep(1300, 0.15);
   setF(fmt(h.time), resultLine(h), 'ok');
   say(fmt(h.time) + ' secondes', 'voiceF');
@@ -626,6 +800,8 @@ $('pfUse').onclick = () => {
   const time = pfTime(pf.frames[pf.i]);
   send({ type: 'fix', run: pf.id, time });
   fixResult(pf.id, time, setF);
+  const r = LS.get('hist', []).find(x => x.run === pf.id);
+  if (r) queueResult(r);
 };
 $('pfSave').onclick = () => {
   $('pfCv').toBlob(b => {
@@ -664,7 +840,7 @@ function demoStream() {
 
 /* ---------- Historique ---------- */
 function cleanResult(m) {
-  return { run: String(m.run || ''), time: Number(m.time) || 0, dist: Number(m.dist) || 0, err: m.err == null ? null : Number(m.err), approx: !!m.approx, at: Date.now() };
+  return { run: String(m.run || ''), time: Number(m.time) || 0, dist: Number(m.dist) || 0, err: m.err == null ? null : Number(m.err), approx: !!m.approx, fixed: !!m.fixed, at: Number(m.at) || Date.now() };
 }
 function resultLine(r) {
   const parts = [];
@@ -672,7 +848,7 @@ function resultLine(r) {
   if (r.err != null) parts.push('±' + Math.max(1, Math.round(r.err)) + ' ms');
   return parts.join(' · ');
 }
-function addHist(r) { const h = LS.get('hist', []); h.unshift(r); LS.set('hist', h.slice(0, 300)); paintHist(); }
+function addHist(r) { const h = LS.get('hist', []); h.unshift(r); h.sort((a, b) => b.at - a.at); LS.set('hist', h.slice(0, 300)); paintHist(); }
 function paintHist() {
   const h = LS.get('hist', []);
   const bestBy = {};
@@ -703,10 +879,12 @@ $('clearH').onclick = () => {
 /* ---------- Réglages mémorisés ---------- */
 $('pos').value = LS.get('pos', 50); $('thr').value = LS.get('thr', 25);
 $('dist').value = LS.get('dist', 60); $('delay').value = String(LS.get('delay', 10));
+$('mode').value = LS.get('mode', 'prog'); $('first').value = String(LS.get('first', 2)); $('count').value = String(LS.get('count', 1)); $('rest').value = String(LS.get('rest', 5));
+paintMode();
 for (const id of ['voiceS', 'voiceF']) { $(id).checked = LS.get(id, true); $(id).onchange = () => LS.set(id, $(id).checked); }
 paintBand();
 show(null);
-if (DEMO) window.__chrono = { get offset() { return offset; }, get syncErr() { return syncErr; }, get capOK() { return capOK; }, get curRun() { return curRun; } };
+if (DEMO) window.__chrono = { get offset() { return offset; }, get syncErr() { return syncErr; }, get capOK() { return capOK; }, get curRun() { return curRun; }, get pending() { return pending; }, get clients() { return clients; } };
 }
 </script>
 </body>
